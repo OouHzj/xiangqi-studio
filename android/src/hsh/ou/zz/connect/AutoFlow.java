@@ -9,6 +9,16 @@ public final class AutoFlow {
     private AutoFlow() {
     }
 
+    /** An incomplete scan of the opening can omit pieces without changing the side to move. */
+    static boolean looksLikeOpening(int[] squares, int[] opening) {
+        int missing = 0;
+        for (int i = 0; i < 90; i++) {
+            if (squares[i] == opening[i]) continue;
+            if (squares[i] != 0 || ++missing > 2) return false;
+        }
+        return true;
+    }
+
     /** 1 means red at the bottom, -1 means red at the top, 0 means insufficient evidence. */
     public static int orientation(int[] screen) {
         int red = -1, black = -1;

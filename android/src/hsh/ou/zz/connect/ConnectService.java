@@ -198,10 +198,11 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
         if (!pinRecognizedTarget() || !boardUsable("自动走子")) return;
         autoMove = true;
         bar.setAuto(true);
-        boolean opening = java.util.Arrays.equals(seen, new Board().sq);
-        redToMove = opening || ourSideRed;
+        Board opening = new Board();
+        boolean atOpening = AutoFlow.looksLikeOpening(seen, opening.sq);
+        redToMove = atOpening || ourSideRed;
         lastFen = "";
-        expectedSq = redToMove == ourSideRed ? null : seen.clone();
+        expectedSq = redToMove == ourSideRed ? null : opening.sq;
         analyzeRequested = redToMove == ourSideRed;
         bar.setStatus(analyzeRequested ? "自动走子：扫描当前局面…" : "黑方待走 · 等待红方先走");
         if (analyzeRequested) onOnce();
@@ -1377,23 +1378,8 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
                 r = Scanner.inkCore(frame, shot.getWidth(), shot.getHeight(), lattice, ink);
             } else if (pack != null && frame != null) {
                 r = Scanner.colorCore(frame, shot.getWidth(), shot.getHeight(), lattice, pack);
-        } else {
-            // 第 782 轮：pack 为空时先去按皮肤造一个——否则走 Scanner.scan 分支，
-            // 后面的王格救援/阈值自适应全都拿不到 ColorPack，等于白做。
-            if (frame != null && use != null && !use.inkMode) {
-                try {
-                    pack = packForLearn(use);
-                } catch (Throwable t) {
-                    pack = null;
-                }
-            }
-            if (pack != null && frame != null) {
-                r = Scanner.colorCore(frame, shot.getWidth(), shot.getHeight(), lattice, pack);
-                android.util.Log.d("XQdiag", "scan branch=colorCore(pack built from skin)");
             } else {
                 r = Scanner.scan(shot, lattice, use, learned);
-                android.util.Log.d("XQdiag", "scan branch=scan(skin) pack=" + (pack != null));
-            }
             }
         } else {
             pack = null;
@@ -2309,7 +2295,7 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
             return;
         }
         if (!pinRecognizedTarget() || !boardUsable("试走") || awaitingLand) return;
-        if (java.util.Arrays.equals(seen, new Board().sq)) redToMove = true;
+        if (AutoFlow.looksLikeOpening(seen, new Board().sq)) redToMove = true;
         if (redToMove != ourSideRed) {
             bar.setStatus("还没轮到我方");
             return;

@@ -82,8 +82,9 @@ public final class FloatBar {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.START;
-        p.x = (int) Theme.dp(ctx, 10f);
-        p.y = (int) Theme.dp(ctx, 90f);
+        WindowManager.LayoutParams previous = root.params;
+        p.x = previous == null ? (int) Theme.dp(ctx, 10f) : previous.x;
+        p.y = previous == null ? (int) Theme.dp(ctx, 90f) : previous.y;
         try {
             wm.addView(root, p);
         } catch (Exception e) {

@@ -144,7 +144,8 @@ public final class Scanner {
         }
 
         public static ColorPack fromSkin(Skin skin) {
-            if (skin == null || skin.empty == null) return null;
+            if (skin == null) return null;
+            if (skin.empty == null) return fromBoard(skin);
             int n = 20;
             int[] codes = {Board.R, Board.N, Board.B, Board.A, Board.K, Board.C, Board.P,
                     -Board.R, -Board.N, -Board.B, -Board.A, -Board.K, -Board.C, -Board.P};
@@ -164,6 +165,65 @@ public final class Scanner {
                 if (t[i] == null) return null;
             }
             return new ColorPack(es.toArray(new float[0][]), t, codes, n, 0.82f);
+        }
+
+        private static ColorPack fromBoard(Skin skin) {
+            Bitmap board = skin.board;
+            if (board == null) return null;
+            int width = board.getWidth(), height = board.getHeight(), sampleSize = 20;
+            Lattice geometry = new Lattice();
+            float left = skin.left * width, top = skin.top * height;
+            float right = (skin.left + 8 * skin.cellX) * width;
+            float bottom = (skin.top + 9 * skin.cellY) * height;
+            geometry.cx[0] = geometry.cx[3] = left;
+            geometry.cx[1] = geometry.cx[2] = right;
+            geometry.cy[0] = geometry.cy[1] = top;
+            geometry.cy[2] = geometry.cy[3] = bottom;
+            Board opening = new Board();
+            float[][] blanks = collectEmpties(pixels(board), width, height, geometry, sampleSize, opening.sq, 20);
+            if (blanks == null) return null;
+
+            Bitmap composite = board.copy(Bitmap.Config.ARGB_8888, true);
+            if (composite == null) return null;
+            try {
+                android.graphics.Canvas canvas = new android.graphics.Canvas(composite);
+                android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+                float[] point = new float[2];
+                float radius = skin.cellX * width * skin.pieceRatio / 2f;
+                int[] codes = new int[64];
+                float[][] pieces = new float[64][];
+                int count = 0;
+                for (int orientation = 0; orientation < 2; orientation++) {
+                    canvas.drawBitmap(board, 0, 0, null);
+                    for (int i = 0; i < 90; i++) {
+                        int piece = opening.sq[i];
+                        if (piece == 0) continue;
+                        Bitmap template = skin.bitmapFor(piece);
+                        if (template == null) return null;
+                        int square = orientation == 0 ? i : 89 - i;
+                        geometry.point(Board.rank(square), Board.file(square), point);
+                        canvas.drawBitmap(template, null, new android.graphics.RectF(
+                                point[0] - radius, point[1] - radius,
+                                point[0] + radius, point[1] + radius), paint);
+                    }
+                    int[] image = pixels(composite);
+                    if (image == null) return null;
+                    for (int i = 0; i < 90; i++) {
+                        if (opening.sq[i] == 0) continue;
+                        int square = orientation == 0 ? i : 89 - i;
+                        float[] sample = cellVectorSpan(image, width, height, geometry,
+                                Board.rank(square), Board.file(square), sampleSize, 0.90f);
+                        if (sample == null) continue;
+                        codes[count] = opening.sq[i];
+                        pieces[count++] = sample;
+                    }
+                }
+                if (count == 0) return null;
+                return new ColorPack(blanks, java.util.Arrays.copyOf(pieces, count),
+                        java.util.Arrays.copyOf(codes, count), sampleSize, 0.82f);
+            } finally {
+                composite.recycle();
+            }
         }
     }
 

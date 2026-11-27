@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">象棋分析</string>
+    <string name="auto_desc">开启后，象棋分析才能在别的象棋 App 上按识别结果自动走子。</string>
+</resources>

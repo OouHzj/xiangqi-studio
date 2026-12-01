@@ -1,4 +1,6 @@
 /out/
+/build/
+/android/assets/vision/xiangqi-board.onnx
 /dist/
 /android/out/
 /android/gen/

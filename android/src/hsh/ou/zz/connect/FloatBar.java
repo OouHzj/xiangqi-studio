@@ -104,6 +104,11 @@ public final class FloatBar {
         root.post(() -> line.setText(s));
     }
 
+    /** Request another composited frame even when the target board is stationary. */
+    void refreshCapture() {
+        root.post(() -> line.setAlpha(line.getAlpha() == 1f ? .96f : 1f));
+    }
+
     public void setVisible(boolean v) {
         root.post(() -> root.setVisibility(v ? View.VISIBLE : View.GONE));
     }

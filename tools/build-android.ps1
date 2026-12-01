@@ -26,9 +26,19 @@ $javac = Join-Path $Jdk "bin\javac.exe"
 $packagePy = Join-Path $PSScriptRoot "package_apk.py"
 $keystore = Join-Path $android "hsh.keystore"
 $ksAlias = "hsh"
+$ortJar = Join-Path $android "deps/onnxruntime-android-1.19.2.jar"
+$classpath = "$androidJar;$ortJar"
 
-foreach ($p in @($aapt2, $zipalign, $androidJar, $d8Jar, $apksignerJar, $java, $javac, $Python, $packagePy)) {
+foreach ($p in @($aapt2, $zipalign, $androidJar, $d8Jar, $apksignerJar, $java, $javac, $Python, $packagePy, $ortJar)) {
     if (-not (Test-Path -LiteralPath $p)) { throw "缺少构建工具: $p" }
+}
+
+foreach ($relative in 'assets/vision/xiangqi-board.onnx',
+        'libs/arm64-v8a/libonnxruntime.so', 'libs/arm64-v8a/libonnxruntime4j_jni.so') {
+    $file = Join-Path $android $relative
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+        throw "连线识别模型或运行库缺失: $file"
+    }
 }
 
 foreach ($name in 'standard.book', 'trained.book') {
@@ -85,7 +95,7 @@ if ($javaFiles.Count -eq 0) { throw "没有找到 Java 源文件" }
 $javacArgs = @(
     "-J-Duser.language=en", "-encoding", "UTF-8",
     "-source", "11", "-target", "11",
-    "-classpath", $androidJar,
+    "-classpath", $classpath,
     "-d", $classes
 ) + $javaFiles
 Invoke-Checked $javac $javacArgs "javac"
@@ -94,7 +104,7 @@ Write-Host "== d8 =="
 $classFiles = @(Get-ChildItem -Path $classes -Recurse -Filter *.class -File | ForEach-Object { $_.FullName })
 if ($classFiles.Count -eq 0) { throw "没有找到 class 文件" }
 $d8Args = @("-cp", $d8Jar, "com.android.tools.r8.D8", "--release", "--min-api", "24",
-    "--lib", $androidJar, "--output", $dexDir) + $classFiles
+    "--lib", $androidJar, "--output", $dexDir, $ortJar) + $classFiles
 Invoke-Checked $java $d8Args "d8"
 
 Write-Host "== package =="

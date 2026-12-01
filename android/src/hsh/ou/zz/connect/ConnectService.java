@@ -66,11 +66,10 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
     private MediaProjection projection;
     private VirtualDisplay display;
     private ImageReader reader;
-    /** true = lattice 直接坐在"原始帧坐标系"里（第 707 轮）。横屏目标上不能再把帧旋转去套竖屏格子。 */
-    private boolean rawLattice = true;
     private Handler ui;
     private Runnable loop;
     private int screenW, screenH, dpi;
+    private int captureGeneration;
 
     public volatile Lattice lattice = new Lattice();
     private volatile boolean refining;
@@ -131,7 +130,16 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
     private String gesturePackage;
     private int gestureGeneration;
     private volatile int searchGeneration;
-    private boolean stopping;
+    private volatile boolean stopping;
+    private android.os.HandlerThread detectorThread;
+    private Handler detectorHandler;
+    private BoardDetector detector;
+    private boolean modelUnavailable;
+    private boolean detectionPending;
+    private boolean modelFrame;
+    private VisionGrid.Position previousDetection;
+    private long reliableAt;
+    private String reportedPosition = "";
     private int[] pendingBefore;
     private int landRetries;
     private int[] lastGood;   // 第 789 轮：最近一次"够可信"的识别结果
@@ -236,7 +244,7 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
 
     private boolean pinRecognizedTarget() {
         String active = AutoMoveService.activePackage();
-        if (paused || projection == null || boardPackage == null || !boardPackage.equals(active)) {
+        if (paused || projection == null || !freshBoard() || !boardPackage.equals(active)) {
             bar.setStatus("请切回目标棋盘，识别完成后再走子");
             return false;
         }
@@ -400,7 +408,6 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
         l.cx[0] = x0; l.cy[0] = y0; l.cx[1] = x1; l.cy[1] = y0;
         l.cx[2] = x1; l.cy[2] = y1; l.cx[3] = x0; l.cy[3] = y1;
         lattice = l;
-        rawLattice = true;
         LatticeStore.save(this, "target", l);
         refineTried = false;
         pitchChecked = false;
@@ -422,7 +429,6 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
             return;
         }
         lattice = l;
-        rawLattice = true;
         if (persist) LatticeStore.save(this, "target", l);
         refineTried = !persist;
         pitchChecked = false;
@@ -525,7 +531,6 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
             l.cx[0] = best[0]; l.cy[0] = best[1]; l.cx[1] = best[2]; l.cy[1] = best[1];
             l.cx[2] = best[2]; l.cy[2] = best[3]; l.cx[3] = best[0]; l.cy[3] = best[3];
             lattice = l;
-            rawLattice = true;
             LatticeStore.save(this, "target", l);
             act("auto_tune_global 粗搜 " + Math.round(best[0]) + "," + Math.round(best[1]) + " → "
                     + Math.round(best[2]) + "," + Math.round(best[3]) + "（分 " + Math.round(bestScore) + "）");
@@ -1176,8 +1181,12 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, r.getSurface(), null, null);
         ui.postDelayed(() -> {
             Image img = r.acquireLatestImage();
-            Bitmap made = img == null ? null : (rawLattice ? Capture.copy(img) : Capture.fitToLattice(Capture.copy(img), lattice.cx, lattice.cy));
-            if (img != null) img.close();
+            Bitmap made = null;
+            if (img != null) {
+                try (Image frame = img) {
+                    made = Capture.copy(frame);
+                }
+            }
             r.close();
             if (vd != null) vd.release();
             mp.stop();
@@ -1244,73 +1253,77 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
         Tick(ConnectService s) { this.s = s; }
 
         @Override public void run() {
-            if (!s.paused) s.capture(bmp -> s.ui.post(() -> s.analyze(bmp)));
+            if (!s.paused && !s.detectionPending) {
+                s.capture(s::analyze, 0);
+                if (!s.stopping) s.checkPendingGesture();
+            }
+            if (s.stopping) return;
             s.ui.postDelayed(this, SCAN_INTERVAL);
         }
     }
 
-    /** 抓一帧。回调可能在别的线程，位图已复制成独立 Bitmap。 */
+    private void checkPendingGesture() {
+        if (!awaitingLand) return;
+        if (System.currentTimeMillis() - lastPlayAt > 6500) {
+            cancelAutomation("未能确认走子，请检查目标棋盘");
+        } else {
+            // 目标拒绝手势时画面可能没有任何变化，主动刷新才能复核和切换手势。
+            bar.refreshCapture();
+        }
+    }
+
     /** 当前是否已有一条可用的截屏会话（校准复用它的帧）。 */
     public boolean hasCapture() { return reader != null; }
 
-    /**
-     * 方向/尺寸变了就重建截屏通道（第 709 轮）。
-     *
-     * <p>坑：`VirtualDisplay` 按启动时的尺寸建，目标 App 一切横屏（Pro 的 GameActivity），
-     * 系统给的帧就被压成横条——实测木色区域只剩 `1077×327`，四次重试一个数都不差。
-     * 投影本身可以复用：release 掉旧的 virtual display，用新尺寸再 create 一次即可，
-     * 不需要用户重新点"立即开始"。
-     */
-    private synchronized boolean rebuildDisplayIfNeeded() {
-        if (projection == null) return false;
-        // 第 731 轮：Android 14 明确规定"一个 MediaProjection token 只能 createVirtualDisplay 一次"，
-        // 再建就抛 SecurityException（实测把服务直接崩掉，进程 PID 都换了）：
-        //   Don't re-use the resultData to retrieve the same projection instance,
-        //   and don't take multiple captures by invoking createVirtualDisplay multiple times
-        // 所以这里不再重建；方向变化交给"帧尺寸自适应"处理。
-        if (display != null) return true;
-        android.util.DisplayMetrics real = new android.util.DisplayMetrics();
+    private boolean refreshCaptureSize() {
+        if (display == null || reader == null) return false;
+        DisplayMetrics current = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(current);
+        int width = current.widthPixels;
+        int height = current.heightPixels;
+        if (width <= 0 || height <= 0) return false;
+        if (width == screenW && height == screenH) return true;
+
+        // 旋转时更换原有虚拟屏的 Surface，每次投影授权只创建一次虚拟屏。
+        ImageReader replacement = null;
         try {
-            wm.getDefaultDisplay().getRealMetrics(real);
-        } catch (Throwable t) {
+            replacement = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
+            display.resize(width, height, dpi);
+            display.setSurface(replacement.getSurface());
+        } catch (RuntimeException error) {
+            if (replacement != null) replacement.close();
+            android.util.Log.w("XQdiag", "Capture resize failed", error);
+            act("截屏尺寸调整失败，请重新开启连线");
+            stop(true);
             return false;
         }
-        int rw = real.widthPixels, rh = real.heightPixels;
-        if (rw <= 0 || rh <= 0) return false;
-        if (rw == screenW && rh == screenH && display != null) return true;
-        int ow = screenW, oh = screenH;
-        try {
-            if (display != null) display.release();
-        } catch (Throwable ignored) {
-        }
-        try {
-            if (reader != null) reader.close();
-        } catch (Throwable ignored) {
-        }
-        screenW = rw; screenH = rh;
-        dpi = real.densityDpi > 0 ? real.densityDpi : dpi;
-        reader = ImageReader.newInstance(screenW, screenH, PixelFormat.RGBA_8888, 2);
-        display = projection.createVirtualDisplay("xq-cap", screenW, screenH, dpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                reader.getSurface(), null, null);
-        act("截屏通道已按方向重建：" + ow + "x" + oh + " → " + rw + "x" + rh);
+        reader.close();
+        reader = replacement;
+        screenW = width;
+        screenH = height;
+        captureGeneration++;
+        cancelAutomation("屏幕尺寸已变化，正在重新识别");
+        clearRecognition();
+        bar.moveTo((int) Theme.dp(this, 10), bottomBarY());
+        act("CAPTURE_RESIZED " + width + "x" + height);
         return true;
     }
 
     public void capture(GotBitmap cb) {
-        rebuildDisplayIfNeeded();
-        if (reader == null) {
-            ui.post(() -> bar.setStatus("还没有截屏通道"));
-            return;
+        capture(cb, 10);
+    }
+
+    /** 点按校准时短暂等待新帧，定时扫描遇到空帧在下一轮再取。 */
+    private void capture(GotBitmap cb, int retries) {
+        if (stopping || !refreshCaptureSize()) return;
+        try (Image image = reader.acquireLatestImage()) {
+            if (image != null) {
+                Bitmap made = Capture.copy(image);
+                if (made != null) cb.got(made);
+                return;
+            }
         }
-        Image img = reader.acquireLatestImage();
-        if (img == null) {
-            ui.postDelayed(() -> capture(cb), 120);
-            return;
-        }
-        Bitmap made = rawLattice ? Capture.copy(img) : Capture.fitToLattice(Capture.copy(img), lattice.cx, lattice.cy);
-        img.close();
-        if (made != null) cb.got(made);
+        if (retries > 0) ui.postDelayed(() -> capture(cb, retries - 1), 120);
     }
 
     public interface GotBitmap { void got(Bitmap b); }
@@ -1325,12 +1338,7 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
         if (!java.util.Objects.equals(windowPackage, active)) {
             if (gesturePackage != null) cancelAutomation("目标窗口已切换，自动走子已停止");
             windowPackage = active;
-            boardFlipped = false;
-            boardPackage = null;
-            java.util.Arrays.fill(seen, 0);
-            java.util.Arrays.fill(strongSq, 0);
-            java.util.Arrays.fill(recentFilled, 0);
-            lastGood = null;
+            clearRecognition();
             shot.recycle();
             return;
         }
@@ -1338,9 +1346,113 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
             shot.recycle();
             return;
         }
-        boardPackage = null;
         boolean only = getSharedPreferences("settings", Context.MODE_PRIVATE)
                 .getBoolean("learnedOnly", false);
+        if (!only && !modelUnavailable) {
+            scheduleDetection(shot, active);
+        } else {
+            analyzeTemplates(shot, active, only);
+        }
+    }
+
+    private void clearRecognition() {
+        boardFlipped = false;
+        boardPackage = null;
+        reliableAt = 0;
+        java.util.Arrays.fill(seen, 0);
+        java.util.Arrays.fill(strongSq, 0);
+        java.util.Arrays.fill(recentFilled, 0);
+        lastGood = null;
+        previousDetection = null;
+        modelFrame = false;
+        reportedPosition = "";
+    }
+
+    private void scheduleDetection(Bitmap shot, String active) {
+        if (detectionPending) {
+            shot.recycle();
+            return;
+        }
+        if (detectorHandler == null) {
+            detectorThread = new android.os.HandlerThread("xiangqi-vision");
+            detectorThread.start();
+            detectorHandler = new Handler(detectorThread.getLooper());
+        }
+        detectionPending = true;
+        int generation = captureGeneration;
+        detectorHandler.post(() -> {
+            VisionGrid.Position position = null;
+            boolean unavailable = false;
+            long started = android.os.SystemClock.elapsedRealtime();
+            try {
+                if (detector == null) detector = new BoardDetector(getApplicationContext());
+                position = detector.scan(shot);
+            } catch (Exception | LinkageError error) {
+                android.util.Log.w("XQdiag", "ONNX unavailable", error);
+                unavailable = true;
+            } finally {
+                if (stopping) shot.recycle();
+            }
+            if (stopping) return;
+            VisionGrid.Position result = position;
+            boolean fallback = unavailable;
+            long cost = android.os.SystemClock.elapsedRealtime() - started;
+            ui.post(() -> {
+                detectionPending = false;
+                if (paused || stopping || projection == null || generation != captureGeneration
+                        || !java.util.Objects.equals(active, AutoMoveService.activePackage())) {
+                    if (!shot.isRecycled()) shot.recycle();
+                    return;
+                }
+                if (fallback) {
+                    modelUnavailable = true;
+                    analyzeTemplates(shot, active, false);
+                } else {
+                    shot.recycle();
+                    acceptDetection(result, active, cost);
+                }
+            });
+        });
+    }
+
+    private void acceptDetection(VisionGrid.Position result, String active, long cost) {
+        modelFrame = true;
+        boardPackage = null;
+        boolean confirmed = result != null && result.reliable
+                && previousDetection != null && previousDetection.reliable
+                && result.flipped == previousDetection.flipped
+                && java.util.Arrays.equals(result.squares, previousDetection.squares);
+        previousDetection = result;
+        if (!confirmed) {
+            reliableAt = 0;
+            setStatusOnce(result == null ? "正在寻找棋盘" : "等待棋盘识别稳定");
+            if (result != null && result.reliable) bar.refreshCapture();
+            return;
+        }
+        if (result.flipped != boardFlipped && gesturePackage != null) {
+            cancelAutomation("棋盘方向已变化，请重新开启自动走子");
+        }
+        boardFlipped = result.flipped;
+        lattice = result.lattice;
+        patches = null;
+        lastPx = null;
+        System.arraycopy(result.squares, 0, seen, 0, 90);
+        boardPackage = active;
+        reliableAt = android.os.SystemClock.elapsedRealtime();
+        bar.setBoard(seen);
+        setStatusOnce("识别 " + result.count + " 子 · " + (boardFlipped ? "黑方在下" : "红方在下"));
+        String arrangement = seenBoard().fen().split(" ", 2)[0];
+        if (!arrangement.equals(reportedPosition)) {
+            reportedPosition = arrangement;
+            act("VISION_OK fen=" + arrangement + " flipped=" + boardFlipped + " ms=" + cost);
+        }
+        tickAuto();
+        maybeAnalyze();
+    }
+
+    private void analyzeTemplates(Bitmap shot, String active, boolean only) {
+        modelFrame = false;
+        boardPackage = null;
         String skinId = prefs.connectSkin();
         if (skinId == null || skinId.isEmpty()) skinId = prefs.skin();
         hsh.ou.zz.Skin use = only ? null : skins.current(skinId);
@@ -1514,7 +1626,10 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
             return;
         }
         // 让「认出多少子」一直可见：用户据此判断校准/皮肤到底行不行，不用去翻 logcat。
-        if (rawFilled >= 20 && countKings(r.sq) == 2) boardPackage = active;
+        if (rawFilled >= 20 && countKings(r.sq) == 2) {
+            boardPackage = active;
+            reliableAt = android.os.SystemClock.elapsedRealtime();
+        }
         if (r.filled < 20) {
             setStatusOnce("只认出 " + r.filled + " 子，建议校准或换识别皮肤");
         } else if (r.filled < 32) {
@@ -1666,6 +1781,7 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
      * 会在目标 App 里走一步莫名其妙的棋。这里要求双方将帅都在且至少 20 子。
      */
     private boolean boardUsable(String why) {
+        if (modelFrame) return boardPackage != null && positionProblem(seen) == null;
         // 第 775 轮：boardUsable 比 maybeAnalyze 更早，缺王就是在这里被拒的；
         // 所以救援必须放在这之前，否则「黑将=false」永远救不到。
         if (lastPx != null) {
@@ -1858,6 +1974,7 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
     /** 识别到局面后，按需让本地引擎算一步；同一局面只算一次。 */
     private void maybeAnalyze() {
         if (!(autoMove || analyzeRequested)) return;
+        if (modelFrame && (reliableAt == 0 || positionProblem(seen) != null)) return;
         if (awaitingLand) { act("maybeAnalyze: 等落子确认，跳过"); return; }
         ensureEngine();
         if (engine == null) { act("maybeAnalyze: 引擎为空"); return; }
@@ -1877,57 +1994,59 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
             return;
         }
         if (redToMove != ourSideRed) { act("maybeAnalyze: 不是我们走（red=" + redToMove + " our=" + ourSideRed + "）"); return; }
-        // 第 748 轮之二：引擎对"棋子种类数量"也有要求（实测报 WHITE has more than 2 knights）。
-        // 识别分不清相似棋子时会多出好几个马/炮，这里按"每类上限"裁掉多余的低分格，保证 FEN 合法。
-        capPieces(seen);
-        sanitizePlacement(seen);
-        resolveKingsFacing(seen);
+        if (!modelFrame) {
+            // 第 748 轮之二：引擎对"棋子种类数量"也有要求（实测报 WHITE has more than 2 knights）。
+            // 识别分不清相似棋子时会多出好几个马/炮，这里按"每类上限"裁掉多余的低分格，保证 FEN 合法。
+            capPieces(seen);
+            sanitizePlacement(seen);
+            resolveKingsFacing(seen);
 
-        // 第 748 轮：识别常把几个"士/象"也判成帅（实测 帅=7），一副棋只有一个王——这里先各留一个
-        dedupeKing(seen, Board.K);
-        dedupeKing(seen, -Board.K);
+            // 第 748 轮：识别常把几个"士/象"也判成帅（实测 帅=7），一副棋只有一个王——这里先各留一个
+            dedupeKing(seen, Board.K);
+            dedupeKing(seen, -Board.K);
 
-        // 第 747 轮：先数一遍再发——识别偶发崩坏时会出现 >32 子的假局面，
-        // 引擎会回 `Invalid FEN. More than 32 pieces`，然后永不回 bestmove（第 746 轮实证）。
-        // 第 772 轮：喂引擎前先做一次王格救援——缺王的局面必定被引擎拒收
-        if (lastPx != null) {
-            Scanner.Result tmp = new Scanner.Result();
-            System.arraycopy(seen, 0, tmp.sq, 0, 90);
-            tmp.filled = 0;
-            for (int i = 0; i < 90; i++) if (tmp.sq[i] != 0) tmp.filled++;
-            int rkRes = Scanner.rescueKing(lastPx, lastW, lastH, lattice.oriented(boardFlipped), pack, tmp, Board.K);
-            if (rkRes >= 0) {
-                seen[rkRes] = Board.K;
-                act("王格救援：补上红帅 @" + Board.rank(rkRes) + "," + Board.file(rkRes));
+            // 第 747 轮：先数一遍再发——识别偶发崩坏时会出现 >32 子的假局面，
+            // 引擎会回 `Invalid FEN. More than 32 pieces`，然后永不回 bestmove（第 746 轮实证）。
+            // 第 772 轮：喂引擎前先做一次王格救援——缺王的局面必定被引擎拒收
+            if (lastPx != null) {
+                Scanner.Result tmp = new Scanner.Result();
+                System.arraycopy(seen, 0, tmp.sq, 0, 90);
+                tmp.filled = 0;
+                for (int i = 0; i < 90; i++) if (tmp.sq[i] != 0) tmp.filled++;
+                int rkRes = Scanner.rescueKing(lastPx, lastW, lastH, lattice.oriented(boardFlipped), pack, tmp, Board.K);
+                if (rkRes >= 0) {
+                    seen[rkRes] = Board.K;
+                    act("王格救援：补上红帅 @" + Board.rank(rkRes) + "," + Board.file(rkRes));
+                }
+                int bkRes = Scanner.rescueKing(lastPx, lastW, lastH, lattice.oriented(boardFlipped), pack, tmp, -Board.K);
+                if (bkRes >= 0) {
+                    seen[bkRes] = -Board.K;
+                    act("王格救援：补上黑将 @" + Board.rank(bkRes) + "," + Board.file(bkRes));
+                }
             }
-            int bkRes = Scanner.rescueKing(lastPx, lastW, lastH, lattice.oriented(boardFlipped), pack, tmp, -Board.K);
-            if (bkRes >= 0) {
-                seen[bkRes] = -Board.K;
-                act("王格救援：补上黑将 @" + Board.rank(bkRes) + "," + Board.file(bkRes));
+            int cnt = 0, rk = 0, bk = 0;
+            for (int i = 0; i < 90; i++) {
+                int p = seen[i];
+                if (p == 0) continue;
+                cnt++;
+                if (p == Board.K) rk++;
+                else if (p == -Board.K) bk++;
             }
+            // 分析只要求"FEN 合法"（引擎能接受）；真正落子另有 boardUsable 的 ≥20 子门槛
+            if (cnt > 32 || cnt < 12 || rk != 1 || bk != 1) {
+                act("maybeAnalyze: 局面不合法（子数 " + cnt + " 帅 " + rk + " 将 " + bk + "），跳过这一帧");
+                analyzeRequested = false;
+                return;
+            }
+            // 第 765 轮：先在本地把引擎会拒收的规则逐条自检一遍，这样不开 TRACE 也能知道是哪一条
+            String problem = positionProblem(seen);
+            if (problem != null) {
+                act("maybeAnalyze: 局面自检不过 → " + problem + "（子数 " + cnt + "）");
+                analyzeRequested = false;
+                return;
+            }
+            act("maybeAnalyze: 开始分析（子数 " + cnt + "）");
         }
-        int cnt = 0, rk = 0, bk = 0;
-        for (int i = 0; i < 90; i++) {
-            int p = seen[i];
-            if (p == 0) continue;
-            cnt++;
-            if (p == Board.K) rk++;
-            else if (p == -Board.K) bk++;
-        }
-        // 分析只要求"FEN 合法"（引擎能接受）；真正落子另有 boardUsable 的 ≥20 子门槛
-        if (cnt > 32 || cnt < 12 || rk != 1 || bk != 1) {
-            act("maybeAnalyze: 局面不合法（子数 " + cnt + " 帅 " + rk + " 将 " + bk + "），跳过这一帧");
-            analyzeRequested = false;
-            return;
-        }
-        // 第 765 轮：先在本地把引擎会拒收的规则逐条自检一遍，这样不开 TRACE 也能知道是哪一条
-        String problem = positionProblem(seen);
-        if (problem != null) {
-            act("maybeAnalyze: 局面自检不过 → " + problem + "（子数 " + cnt + "）");
-            analyzeRequested = false;
-            return;
-        }
-        act("maybeAnalyze: 开始分析（子数 " + cnt + "）");
         Board b = seenBoard();
         String fen = b.fen();
         if (fen.equals(lastFen)) {
@@ -2338,9 +2457,14 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
         return true;
     }
 
+    private boolean freshBoard() {
+        return boardPackage != null && android.os.SystemClock.elapsedRealtime() - reliableAt <= 3100;
+    }
+
     private boolean gestureAllowed(String target, int generation) {
         return !stopping && !paused && projection != null && generation == gestureGeneration
-                && target != null && target.equals(boardPackage) && target.equals(AutoMoveService.activePackage());
+                && freshBoard() && target != null && target.equals(boardPackage)
+                && target.equals(AutoMoveService.activePackage());
     }
 
     /** Before each retry, remove the overlay and recheck the original target window. */
@@ -2399,6 +2523,16 @@ public class ConnectService extends Service implements FloatBar.Listener, Engine
         }
         stop(true);
         if (engine != null) engine.quit();
+        if (detectorHandler != null) {
+            detectorHandler.post(() -> {
+                try {
+                    if (detector != null) detector.close();
+                } catch (Exception error) {
+                    android.util.Log.w("XQdiag", "ONNX close failed", error);
+                }
+            });
+            detectorThread.quitSafely();
+        }
         instance = null;
         super.onDestroy();
     }

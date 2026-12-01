@@ -6,12 +6,31 @@ Android 和桌面中国象棋分析工具。支持棋谱导入、分支与注释
 - `desktop/` — JavaFX 桌面应用
 - `shared/` — 两端共享的 UCI 协议与引擎候选选择逻辑
 
+## Android 3.5 棋谱研习
+
+在主界面打开菜单，选择「棋谱研习」。
+
+- **从当前局面推演**会打开独立棋盘。可以退一步试别的走法，在同一局面下切换变着，也可以把所有分支另存成一份棋谱。「猜这条变着」可立即练习刚走的分支，关闭后回到推演位置。
+- **猜当前变着**可以选执红或执黑。从棋谱起始局面开始，对手按当前选中的变着自动应手。猜错可以重试，也可以提示起点或演示答案。完成后会显示第一次就独立猜中的手数。
+- **一步杀**内置三种局形，每种都有红先和黑先，共六题。走棋后按将军和对手全部合法应手判题。每道题会在本机记录「已独立解出」或「待复习」。
+
+研习功能参考了 ElephantChess 的解题玩法和 public-Xiangqi 的局面研究工作流，判题与分支重放复用本项目的棋规和棋谱树。[ElephantChess](https://github.com/benckx/elephantchess) · [public-Xiangqi 使用手册](https://github.com/sojourners/public-Xiangqi/blob/master/MANUAL.md)
+
 ## 构建
 
-Android 需要 PowerShell 7、Python 3、JDK 21、Android SDK Platform 37 和 Build Tools 37.0.0。首次可构建仅内置 Java 引擎的 unsigned APK，再用自己的证书签名。
+Android 需要 PowerShell 7、Python 3、JDK 21、Android SDK Platform 37 和 Build Tools 37.0.0。先准备 ARM64 连线模型和运行库，再构建含 Java 棋力引擎的 APK，用自己的证书签名。准备脚本会校验两份上游文件的 SHA-256，也可用 `-ModelFile` 和 `-AarFile` 指定已下载的文件。
 
 ```powershell
+pwsh -File tools/setup-android-vision.ps1
 pwsh -File tools/build-android.ps1 -Sdk "D:/Android/sdk" -Jdk "D:/Java/jdk-21" -Python "D:/Python/python.exe" -NoSign
+```
+
+在仓库根目录用 JDK 可单独运行研习回归。
+
+```powershell
+New-Item -Type Directory -Force build/study-tests | Out-Null
+javac --release 11 -encoding UTF-8 -sourcepath "android/src;android/hosttest;shared/src/main/java" -d build/study-tests android/hosttest/hsh/ou/zz/StudySessionTest.java
+java -cp build/study-tests hsh.ou.zz.StudySessionTest
 ```
 
 桌面需要 JDK 21、Maven、Git Bash。首次构建使用 `-Online` 允许 Maven 下载依赖，`-SkipTests` 跳过使用本机专用引擎或测试数据的套件。

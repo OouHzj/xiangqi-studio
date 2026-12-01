@@ -551,6 +551,8 @@ public final class MainActivity extends Activity implements Panels.Connect.Act {
         drawerPanel.addView(sep);
         drawerPanel.addView(drawerRow("复制棋谱", () -> { closeDrawer(); saveGame(); }),
                 new LinearLayout.LayoutParams(-1, -2));
+        drawerPanel.addView(drawerRow("棋谱研习", () -> { closeDrawer(); StudyDialog.open(this); }),
+                new LinearLayout.LayoutParams(-1, -2));
         drawerPanel.addView(drawerRow("复盘报告", () -> { closeDrawer(); reviewReport(); }),
                 new LinearLayout.LayoutParams(-1, -2));
         drawerPanel.addView(drawerRow(expanded ? "收起工具行" : "更多工具", () -> {

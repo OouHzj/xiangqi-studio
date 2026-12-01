@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="hsh.ou.zz"
-    android:versionCode="21"
-    android:versionName="3.3">
+    android:versionCode="23"
+    android:versionName="3.5">
     <!-- 本应用不具备任何联网能力：不声明 INTERNET 权限，OS 层面直接拒绝一切 socket。
          广告 SDK、统计 SDK、账号/支付 SDK 一律不存在；引擎与棋谱全部本地。 -->
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />

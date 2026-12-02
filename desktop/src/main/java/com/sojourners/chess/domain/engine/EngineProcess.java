@@ -65,7 +65,7 @@ public final class EngineProcess implements AutoCloseable {
         this.sink = sink;
         this.rawStdoutLine = rawStdoutLine;
         this.stderrLine = stderrLine;
-        this.process = startLegacy(commandLine, workingDir);
+        this.process = EngineConfig.BUILTIN_PATH.equals(commandLine) ? startBuiltIn() : startLegacy(commandLine, workingDir);
         this.writer = new BufferedWriter(
                 new OutputStreamWriter(process.getOutputStream(), charset));
         this.stdoutPump = Thread.ofVirtual().name("engine-stdout").start(this::pumpStdout);
@@ -79,6 +79,14 @@ public final class EngineProcess implements AutoCloseable {
     @SuppressWarnings("deprecation")
     private static Process startLegacy(String commandLine, File workingDir) throws IOException {
         return Runtime.getRuntime().exec(commandLine, null, workingDir);
+    }
+
+    private static Process startBuiltIn() throws IOException {
+        try {
+            File code = new File(hsh.ou.zz.LocalEngineMain.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            File java = new File(System.getProperty("java.home"), File.separatorChar == '\\' ? "bin/java.exe" : "bin/java");
+            return new ProcessBuilder(java.getAbsolutePath(), "-cp", code.getAbsolutePath(), "hsh.ou.zz.LocalEngineMain").start();
+        } catch (java.net.URISyntaxException e) { throw new IOException(e); }
     }
 
     private void pumpStdout() {

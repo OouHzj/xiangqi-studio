@@ -21,6 +21,8 @@ final class StudyDialog {
     private final Dialog dialog;
     private final GameView board;
     private final TextView status;
+    private Button hintButton;
+    private Button revealButton;
     private final SharedPreferences progress;
 
     static void open(MainActivity a) {
@@ -65,6 +67,7 @@ final class StudyDialog {
         board.tap(this::onPoint);
         status = new TextView(a);
         status.setTextSize(18);
+        status.setMinLines(2);
     }
 
     private void show() {
@@ -84,8 +87,8 @@ final class StudyDialog {
             action(commands, "选变着", this::chooseBranch);
             action(commands, "保存棋谱", this::save);
         } else {
-            action(commands, "提示起点", () -> help(false));
-            action(commands, "演示答案", () -> help(true));
+            hintButton = action(commands, "提示起点", () -> help(false));
+            revealButton = action(commands, "演示答案", () -> help(true));
             action(commands, "重新练习", () -> { session.restart(); render(""); });
         }
         LinearLayout navigation = row(controls);
@@ -115,13 +118,14 @@ final class StudyDialog {
         return row;
     }
 
-    private void action(LinearLayout row, String label, Runnable task) {
+    private Button action(LinearLayout row, String label, Runnable task) {
         Button button = new Button(activity);
         button.setText(label);
         button.setTextSize(14);
         button.setPadding(0, 0, 0, 0);
         button.setOnClickListener(v -> task.run());
         row.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+        return button;
     }
 
     private void render(String message) {
@@ -135,6 +139,11 @@ final class StudyDialog {
         else if (session.mode == StudySession.Mode.MATE) title = "第 " + (session.puzzle + 1) + " 题 · " + turn + " · 一步将死";
         else title = "猜谱 · 第 " + (game.plies() + 1) + " 手 · " + turn;
         status.setText(message.isEmpty() ? title : title + "\n" + message);
+        if (session.mode != StudySession.Mode.ANALYSIS) {
+            boolean canAnswer = !session.complete();
+            hintButton.setEnabled(canAnswer);
+            revealButton.setEnabled(canAnswer);
+        }
         board.invalidate();
     }
 
@@ -192,12 +201,18 @@ final class StudyDialog {
         name.setSingleLine();
         name.setText("推演-" + System.currentTimeMillis());
         name.selectAll();
-        new AlertDialog.Builder(activity).setTitle("保存推演和变着").setView(name)
-                .setNegativeButton("取消", null).setPositiveButton("保存", (d, which) -> {
-                    String filename = FileName.sanitize(name.getText().toString());
-                    if (filename == null) { activity.toast("请输入棋谱名"); return; }
-                    String data = session.work.export();
-                    Files.runArchive(activity, () -> "已保存 " + GameArchive.save(Files.dir(activity), filename, data).getName());
-                }).show();
+        AlertDialog prompt = new AlertDialog.Builder(activity).setTitle("保存推演和变着").setView(name)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).show();
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String filename = FileName.sanitize(name.getText().toString());
+            if (filename == null) {
+                name.requestFocus();
+                name.setError("请输入棋谱名");
+                return;
+            }
+            String data = session.work.export();
+            prompt.dismiss();
+            Files.runArchive(activity, () -> "已保存 " + GameArchive.save(Files.dir(activity), filename, data).getName());
+        });
     }
 }

@@ -20,3 +20,10 @@ foreach ($t in $targets) {
     Copy-Item -Recurse -Force $src $t
     if (-not $Quiet) { Write-Host "synced -> $t" }
 }
+
+# Desktop reads phone records using the same Java rules and archive format.
+$studyDir = Join-Path $root "desktop/src/main/java/hsh/ou/zz"
+New-Item -ItemType Directory -Force -Path $studyDir | Out-Null
+foreach ($name in 'Board','Notation','GameTree','GameState','StudySession','GameArchive','TapFlow','XqSearch','PositionCmd') {
+    Copy-Item -LiteralPath (Join-Path $root "android/src/hsh/ou/zz/$name.java") -Destination $studyDir -Force
+}

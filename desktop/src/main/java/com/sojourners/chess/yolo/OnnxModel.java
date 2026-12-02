@@ -38,6 +38,7 @@ public abstract class OnnxModel {
     }
 
     public abstract String getModelPath();
+    public boolean isReady() { return session != null; }
 
     public abstract java.awt.Rectangle findBoardPosition(BufferedImage img);
 

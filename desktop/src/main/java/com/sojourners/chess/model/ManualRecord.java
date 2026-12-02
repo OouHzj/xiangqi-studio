@@ -19,6 +19,15 @@ public class ManualRecord implements Serializable {
     private String remark;
 
     private int next;
+    private int bookFlag;
+    private int bookScore;
+
+    public int getBookFlag() { return bookFlag; }
+    public int getBookScore() { return bookScore; }
+    public void setBookData(int flag, int score) {
+        bookFlag = flag;
+        bookScore = score;
+    }
 
     private List<ManualRecord> list = new ArrayList<>();
 

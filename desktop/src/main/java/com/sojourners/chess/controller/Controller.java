@@ -566,7 +566,7 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         for (EngineConfig ec : prop.getEngineConfigList()) {
             if (name != null && name.equals(ec.getName())) return ec;
         }
-        return prop.getEngineConfigList().isEmpty() ? null : prop.getEngineConfigList().get(0);
+        return EngineConfig.builtIn();
     }
 
     private void stopLanServer() {
@@ -790,6 +790,10 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
             return;
         }
 
+        if (!linkMode.getValue() && !graphLinker.prepareVision()) {
+            DialogUtils.showWarningDialog("连线识别", "无法加载识别模型或运行库，请检查 model/yolov11.onnx 和系统临时目录的写入权限。");
+            return;
+        }
         linkMode.setValue(!linkMode.getValue());
         if (linkMode.getValue()) {
             graphLinker.start();
@@ -941,6 +945,11 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         scoreCol.setCellValueFactory(new PropertyValueFactory<BookData, Integer>("score"));
         TableColumn winRateCol = bookTable.getColumns().get(2);
         winRateCol.setCellValueFactory(new PropertyValueFactory<BookData, Double>("winRate"));
+        scoreCol.setSortable(true);
+        winRateCol.setSortable(true);
+        scoreCol.setSortType(TableColumn.SortType.DESCENDING);
+        winRateCol.setSortType(TableColumn.SortType.DESCENDING);
+        bookTable.getSortOrder().setAll(scoreCol);
         TableColumn winNumCol = bookTable.getColumns().get(3);
         winNumCol.setCellValueFactory(new PropertyValueFactory<BookData, Integer>("winNum"));
         TableColumn drawNumCol = bookTable.getColumns().get(4);
@@ -1185,6 +1194,10 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         for (EngineConfig ec : prop.getEngineConfigList()) {
             engineComboBox.getItems().add(ec.getName());
         }
+        String fallback = EngineConfig.builtIn().getName();
+        if (!engineComboBox.getItems().contains(fallback)) engineComboBox.getItems().add(fallback);
+        if (!engineComboBox.getItems().contains(prop.getEngineName()))
+            prop.setEngineName(engineComboBox.getItems().get(0));
         engineComboBox.setValue(prop.getEngineName());
     }
 
@@ -1319,16 +1332,12 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
     private void loadEngine(String name) {
         try {
             if (StringUtils.isNotEmpty(name)) {
-                for (EngineConfig ec : prop.getEngineConfigList()) {
-                    if (name.equals(ec.getName())) {
-                        if (engine != null) {
-                            engine.close();
-                        }
-                        engine = new Engine(ec, this);
-                        engine.setChaos(chaosConfig);
-                        board.showMultiPV(engine.getMultiPV() > 1 || engine.isChaosEnabled());
-                        return;
-                    }
+                EngineConfig ec = currentEngineConfig();
+                if (name.equals(ec.getName())) {
+                    if (engine != null) engine.close();
+                    engine = new Engine(ec, this);
+                    engine.setChaos(chaosConfig);
+                    board.showMultiPV(engine.getMultiPV() > 1 || engine.isChaosEnabled());
                 }
             }
         } catch (Exception e) {
@@ -1376,7 +1385,8 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
     @Override
     public void thinkDetail(ThinkData td) {
         if (redGo && robotRed.getValue() || !redGo && robotBlack.getValue() || robotAnalysis.getValue()) {
-            td.generate(redGo, isReverse.getValue(), board);
+            boolean reversedForScore = isReverse.getValue();
+            td.generate(redGo, reversedForScore, board);
             if (td.getValid()) {
                 fx.publish(() -> {
                     showThinkData(td);
@@ -1394,7 +1404,7 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
                             td.getDetail().size() > 1 ? td.getDetail().get(1) : null, pv);
 
                     if (pv == 1) {
-                        chessManualHandle.setScore(td.getScore(), td.getMate());
+                        chessManualHandle.setScore(reversedForScore ? -td.getScore() : td.getScore(), td.getMate());
                     }
                 });
             }
@@ -1465,12 +1475,12 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         // runLater，TableView 的监听器就在后台线程上跑。整段搬进 FX 块；
         // board.translate 读的也是静态棋盘，跟着一起进去。时序代价见 BC-11。
         fx.publish(() -> {
-            this.bookTable.getItems().clear();
             for (BookData bd : list) {
                 String move = bd.getMove();
                 bd.setWord(board.translate(move, false));
-                this.bookTable.getItems().add(bd);
             }
+            bookTable.getItems().setAll(list);
+            bookTable.sort();
         });
     }
 
@@ -1583,6 +1593,18 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
     }
 
     // ------------- 棋谱管理 start -----------------
+    @FXML private void studyPosition() {
+        hsh.ou.zz.StudyWindow.analysis(App.getMainStage(), board.fenCode(redGo), isReverse.getValue());
+    }
+    @FXML private void studyRed() { studyLine(true); }
+    @FXML private void studyBlack() { studyLine(false); }
+    private void studyLine(boolean red) {
+        hsh.ou.zz.StudyWindow.recall(App.getMainStage(), chessManualHandle.getFenCode(), chessManualHandle.studyLine(), red);
+    }
+    @FXML private void studyMate() { hsh.ou.zz.StudyWindow.puzzles(App.getMainStage()); }
+    @FXML private void studyLosses() { chessManualHandle.reviewLosses(); }
+    @FXML private void backupMobile() { hsh.ou.zz.MobileBackup.choose(App.getMainStage(), false); }
+    @FXML private void restoreMobile() { hsh.ou.zz.MobileBackup.choose(App.getMainStage(), true); }
     private ChessManualHandle chessManualHandle;
     @FXML
     private BorderPane chessManualPane;

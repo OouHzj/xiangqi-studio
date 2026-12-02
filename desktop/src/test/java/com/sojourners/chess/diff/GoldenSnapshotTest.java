@@ -31,6 +31,7 @@ class GoldenSnapshotTest {
     private static final Path SNAPSHOT = Path.of("src/test/resources/diff/golden.tsv");
 
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void coreMatchesThePreDeletionSnapshot() throws IOException {
         List<String> failures = new ArrayList<>();
         int rows = 0;

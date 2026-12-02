@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BundledRepertoireTest {
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void shippedAssetsProvideRootAndDeepSuggestions() {
         var root = FenCodec.parse(FenCodec.INITIAL_FEN);
         var first = BundledRepertoire.instance().get(LegacyBoard.toCells(root), true);

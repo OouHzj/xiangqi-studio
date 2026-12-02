@@ -50,9 +50,22 @@ public abstract class AbstractGraphLinker implements GraphLinker, Runnable {
         this.callBack = callBack;
         robot = new Robot();
         this.count = 0;
-        this.aiModel = new Yolo11Model();
         this.prop = Properties.getInstance();
         this.pause = false;
+    }
+
+    /** Study and engine analysis can start even when native image recognition is unavailable. */
+    public synchronized boolean prepareVision() {
+        if (aiModel != null) return true;
+        try {
+            OnnxModel candidate = new Yolo11Model();
+            if (!candidate.isReady()) return false;
+            aiModel = candidate;
+            return true;
+        } catch (LinkageError e) {
+            System.err.println("无法加载棋盘识别运行库: " + e);
+            return false;
+        }
     }
 
     /**
@@ -619,6 +632,7 @@ public abstract class AbstractGraphLinker implements GraphLinker, Runnable {
 
     // find chess board from image
     public char[][] findChessBoard(BufferedImage img) {
+        if (!prepareVision()) return null;
         char[][] tmp = new char[10][9];
         if (this.aiModel.findChessBoard(img, tmp)) {
             return tmp;

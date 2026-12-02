@@ -53,6 +53,7 @@ class RulesTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void legalMovesAreSubsetOfPseudoLegalAndNeverWalkIntoCheck() throws IOException {
         int checked = 0;
         for (Position p : SnapshotCorpus.positions()) {

@@ -5,6 +5,7 @@ param(
     [string]$Bash = "E:\git1\Git\bin\bash.exe",
     [string]$M2 = $env:M2,
     [switch]$Online,
+    [switch]$PublicSource,
     [switch]$SkipTests,
     [switch]$NoFatJar
 )
@@ -29,6 +30,7 @@ $env:MAVEN_OPTS = ($env:MAVEN_OPTS + " -Dstdout.encoding=UTF-8 -Dstderr.encoding
 
 $env:M2 = $M2
 $mavenArgs = @('-B', "-Dmaven.repo.local=$M2")
+if ($PublicSource) { $mavenArgs += '-Ppublic-source' }
 if (-not $Online) { $mavenArgs += '-o' }
 
 Push-Location $desktop
@@ -53,6 +55,13 @@ try {
         New-Item -ItemType Directory -Force -Path $dist | Out-Null
         $distJar = Join-Path $dist "xiangqi-studio-desktop.jar"
         Copy-Item -Force (Join-Path $desktop "target\app.jar") $distJar
+        $visionModel = Join-Path $root 'android/assets/vision/xiangqi-board.onnx'
+        if (Test-Path -LiteralPath $visionModel) {
+            $modelDir = Join-Path $dist 'model'
+            New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+            Copy-Item -LiteralPath $visionModel -Destination (Join-Path $modelDir 'yolov11.onnx') -Force
+            Copy-Item -LiteralPath (Join-Path $root 'android/assets/vision/NOTICE.md'), (Join-Path $root 'android/assets/vision/public-Xiangqi-LICENSE') -Destination $modelDir -Force
+        }
         # SoundPlayer 用相对路径读 sound/*.wav，fat jar 旁边必须有这个目录。
         $soundSrc = Join-Path $desktop "src\main\resources\sound"
         if (Test-Path $soundSrc) {

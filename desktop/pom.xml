@@ -125,6 +125,12 @@
     </build>
 
     <profiles>
+        <profile>
+            <id>public-source</id>
+            <properties>
+                <test.excludedGroups>engine-smoke,local-fixtures</test.excludedGroups>
+            </properties>
+        </profile>
         <!-- 真引擎冒烟：依赖 E:\tchess_V1.9 里的 Pikafish 二进制，默认不参与 verify.sh -->
         <profile>
             <id>engine-smoke</id>

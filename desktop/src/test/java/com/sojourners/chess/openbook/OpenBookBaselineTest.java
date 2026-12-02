@@ -45,6 +45,7 @@ class OpenBookBaselineTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void currentImplementationsStillMatchTheCommittedBaseline() throws Exception {
         List<String> actual = capture();
         assertTrue(Files.isRegularFile(BASELINE), "基准缺失：" + BASELINE.toAbsolutePath()

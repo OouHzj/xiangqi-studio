@@ -8,6 +8,15 @@
 /android/libs/
 /android/assets/pikafish*
 /desktop/src/main/java/com/xiangqi/
+/desktop/src/main/java/hsh/ou/zz/Board.java
+/desktop/src/main/java/hsh/ou/zz/Notation.java
+/desktop/src/main/java/hsh/ou/zz/GameTree.java
+/desktop/src/main/java/hsh/ou/zz/GameState.java
+/desktop/src/main/java/hsh/ou/zz/StudySession.java
+/desktop/src/main/java/hsh/ou/zz/GameArchive.java
+/desktop/src/main/java/hsh/ou/zz/TapFlow.java
+/desktop/src/main/java/hsh/ou/zz/XqSearch.java
+/desktop/src/main/java/hsh/ou/zz/PositionCmd.java
 /desktop/target/
 /shared/out/
 /android/hsh.keystore

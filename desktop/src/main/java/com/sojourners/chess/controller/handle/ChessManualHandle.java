@@ -83,6 +83,7 @@ public class ChessManualHandle {
         manualServices = new HashMap<>();
         manualServices.put("txq", new TxqChessManualImpl());
         manualServices.put("pgn", new PgnChessManualImpl());
+        manualServices.put("hsh", new hsh.ou.zz.HshManual());
         manualServices.put("xqf", new XqfChessManualImpl());
         manualServices.put("cbr", new CbrChessManualImpl());
     }
@@ -578,6 +579,26 @@ public class ChessManualHandle {
         return this.fenCode;
     }
 
+    public List<String> studyLine() {
+        return recordTable.getItems().stream().skip(1).map(ManualRecord::getMove).toList();
+    }
+
+    public void reviewLosses() {
+        List<ReviewLoss> losses = ReviewLoss.from(recordTable.getItems(), fenCode.contains(" w"));
+        if (losses.isEmpty()) {
+            DialogUtils.showInfoDialog("复盘失分", "当前变着尚无可比较的失分。可先用棋谱面板的打分按钮计算各手评分。");
+            return;
+        }
+        ChoiceDialog<ReviewLoss> choice = new ChoiceDialog<>(losses.get(0), losses);
+        choice.initOwner(App.getMainStage());
+        choice.setTitle("复盘失分");
+        choice.setHeaderText("选择一手，跳回走这步棋之前");
+        choice.showAndWait().ifPresent(item -> {
+            recordTable.getSelectionModel().select(item.ply() - 1);
+            manualButtonClick(5);
+        });
+    }
+
     public void copyChessManual() {
         PgnChessManualImpl serv = (PgnChessManualImpl) manualServices.get("pgn");
         String manualStr = "[FEN \"" + this.getFenCode() + "\"]";
@@ -602,7 +623,8 @@ public class ChessManualHandle {
         FileChooser fileChooser = new FileChooser();
         fileChooser.setInitialDirectory(new File(
                 StringUtils.isNotEmpty(prop.getChessManualPath()) ? prop.getChessManualPath() : PathUtils.getJarPath()));
-        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("全部(*.*)", "*.txq", "*.pgn", "*.xqf", "*.cbr"));
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("全部棋谱", "*.txq", "*.pgn", "*.xqf", "*.cbr", "*.hsh"));
+        fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("手机棋谱 (*.hsh)", "*.hsh"));
         fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("txq(*.txq)", "*.txq"));
         fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("pgn(*.pgn)", "*.pgn"));
         fileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("xqf(*.xqf)", "*.xqf"));
@@ -615,7 +637,14 @@ public class ChessManualHandle {
 
     private void openFromFile(File file) {
         String ext = PathUtils.getDotExtension(file).toLowerCase();
-        ChessManual cm = manualServices.get(ext).openChessManual(file);
+        ChessManual cm;
+        try {
+            cm = manualServices.get(ext).openChessManual(file);
+            if (cm == null || cm.getHead() == null) throw new IllegalArgumentException("无法读取棋谱");
+        } catch (RuntimeException e) {
+            DialogUtils.showErrorDialog("打开棋谱", e.getMessage());
+            return;
+        }
 
         this.manualFile = file;
         manualTitleLabel.setText(file.getName());
@@ -656,15 +685,15 @@ public class ChessManualHandle {
         fileChooser.setInitialFileName("未命名");
         FileChooser.ExtensionFilter txq = new FileChooser.ExtensionFilter("txq(*.txq)", "*.txq");
         FileChooser.ExtensionFilter pgn = new FileChooser.ExtensionFilter("pgn(*.pgn)", "*.pgn");
-        fileChooser.getExtensionFilters().addAll(txq, pgn);
+        FileChooser.ExtensionFilter hsh = new FileChooser.ExtensionFilter("手机棋谱 (*.hsh)", "*.hsh");
+        fileChooser.getExtensionFilters().addAll(txq, pgn, hsh);
         File file = fileChooser.showSaveDialog(App.getMainStage());
         if (file != null) {
             if (StringUtils.isEmpty(PathUtils.getDotExtension(file))) {
-                String ext = fileChooser.getSelectedExtensionFilter() == txq ? ".txq" : ".pgn";
+                String ext = fileChooser.getSelectedExtensionFilter().getExtensions().get(0).substring(1);
                 file = new File(file.getParent(), file.getName() + ext);
             }
-            saveToFile(file);
-
+            if (!saveToFile(file)) return;
             manualTitleLabel.setText(file.getName());
             this.manualFile = file;
             refreshManualTree();
@@ -679,7 +708,7 @@ public class ChessManualHandle {
         }
     }
 
-    private void saveToFile(File file) {
+    private boolean saveToFile(File file) {
         ChessManual cm = new ChessManual();
         cm.setFenCode(this.fenCode);
         cm.setHead(this.manualHead);
@@ -690,7 +719,15 @@ public class ChessManualHandle {
         cm.setBlack(competitionBlackText.getText());
 
         String ext = PathUtils.getDotExtension(file).toLowerCase();
-        manualServices.get(ext).saveChessManual(cm, file);
+        try {
+            ChessManualService service = manualServices.get(ext);
+            if (service == null) throw new IllegalArgumentException("不支持的棋谱扩展名 " + ext);
+            service.saveChessManual(cm, file);
+            return true;
+        } catch (RuntimeException e) {
+            DialogUtils.showErrorDialog("保存棋谱", e.getMessage());
+            return false;
+        }
     }
 
     public void openChessNotationFolder(ActionEvent event) {

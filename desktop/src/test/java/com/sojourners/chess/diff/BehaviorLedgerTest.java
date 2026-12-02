@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BehaviorLedgerTest {
 
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void parsesTheRealLedger() throws IOException {
         Map<String, BehaviorLedger.Entry> entries = BehaviorLedger.load(realLedger());
         assertFalse(entries.isEmpty(), "台账一条都没解析出来，多半是表格格式坏了");
@@ -32,6 +33,7 @@ class BehaviorLedgerTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void knownApprovedEntriesAreVisibleToTheGate() throws IOException {
         Map<String, BehaviorLedger.Entry> entries = BehaviorLedger.load(realLedger());
         assertTrue(BehaviorLedger.approved(entries, "BC-1"), "BC-1 应为 APPROVED");

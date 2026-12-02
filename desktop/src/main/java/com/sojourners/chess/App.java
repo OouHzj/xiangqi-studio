@@ -46,7 +46,7 @@ public class App extends Application {
         FXMLLoader fxmlLoader = new FXMLLoader();
         fxmlLoader.setLocation(getClass().getResource("/fxml/app.fxml"));
         Parent root = fxmlLoader.load();
-        primaryStage.setTitle("TCHESS  V" + VERSION);
+        primaryStage.setTitle("象棋工作室 3.5.1 · TChess " + VERSION);
         Scene scene = new Scene(root);
         applyTheme(scene);
         primaryStage.setScene(scene);

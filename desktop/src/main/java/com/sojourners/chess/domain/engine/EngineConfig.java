@@ -4,6 +4,13 @@ import java.io.Serializable;
 import java.util.LinkedHashMap;
 
 public class EngineConfig implements Serializable {
+    public static final String BUILTIN_PATH = "builtin:xiangqi-studio-java";
+
+    public static EngineConfig builtIn() {
+        LinkedHashMap<String, String> options = new LinkedHashMap<>();
+        options.put("MultiPV", "3");
+        return new EngineConfig("象棋工作室 · 内置 Java", BUILTIN_PATH, "uci", options);
+    }
 
     private static final long serialVersionUID = 1323134234;
 

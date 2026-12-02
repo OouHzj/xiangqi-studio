@@ -12,6 +12,7 @@
 <?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.RadioMenuItem?>
 <?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.SeparatorMenuItem?>
 <?import javafx.scene.control.SplitPane?>
 <?import javafx.scene.control.Tab?>
 <?import javafx.scene.control.TabPane?>
@@ -58,6 +59,18 @@
                         <MenuItem mnemonicParsing="false" onAction="#saveAsChessManualFile" text="另存为棋谱" />
                         <CheckMenuItem fx:id="menuOfChessNotation" mnemonicParsing="false" text="棋谱管理" />
                         <CheckMenuItem fx:id="menuOfShowTactic" mnemonicParsing="false" onAction="#menuOfShowTacticClick" text="显示分支棋步" />
+                    </items>
+                </Menu>
+                <Menu mnemonicParsing="false" text="研习">
+                    <items>
+                        <MenuItem text="从当前局面推演" onAction="#studyPosition" />
+                        <MenuItem text="猜当前变着 · 执红" onAction="#studyRed" />
+                        <MenuItem text="猜当前变着 · 执黑" onAction="#studyBlack" />
+                        <MenuItem text="一步杀题库" onAction="#studyMate" />
+                        <MenuItem text="复盘失分 · 跳回局面" onAction="#studyLosses" />
+                        <SeparatorMenuItem />
+                        <MenuItem text="备份手机兼容棋谱…" onAction="#backupMobile" />
+                        <MenuItem text="恢复手机棋谱备份…" onAction="#restoreMobile" />
                     </items>
                 </Menu>
                 <Menu mnemonicParsing="false" text="开局库">

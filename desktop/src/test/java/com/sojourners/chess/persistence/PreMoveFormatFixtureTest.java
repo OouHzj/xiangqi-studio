@@ -96,6 +96,7 @@ class PreMoveFormatFixtureTest {
      * （见计划 Task 3 Step 3），只有拿真旧字节才作数。
      */
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void fixtureReadsBackThroughTheLegacyMap() throws Exception {
         byte[] bytes = Files.readAllBytes(FIXTURE);
 
@@ -139,6 +140,7 @@ class PreMoveFormatFixtureTest {
      * 真的在起作用，而不是夹具自己已经跟着搬过家。
      */
     @Test
+    @org.junit.jupiter.api.Tag("local-fixtures")
     void withoutTheMapTheSameBytesFailToRead() throws Exception {
         assertTrue(Files.isRegularFile(FIXTURE), "夹具缺失: " + FIXTURE.toAbsolutePath());
         byte[] bytes = Files.readAllBytes(FIXTURE);

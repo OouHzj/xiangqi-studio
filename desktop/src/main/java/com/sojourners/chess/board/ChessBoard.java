@@ -1,6 +1,5 @@
 package com.sojourners.chess.board;
 
-import com.sojourners.chess.config.Properties;
 import com.sojourners.chess.core.legacy.LegacyBoard;
 import com.sojourners.chess.core.model.Square;
 import com.sojourners.chess.core.rules.MoveGenerator;
@@ -225,8 +224,8 @@ public class ChessBoard {
     public String mouseClick(int x, int y, boolean canRedGo, boolean canBlackGo) {
         int padding = boardRender.getPadding(this.boardSize);
         int piece = boardRender.getPieceSize(this.boardSize);
-        int i = (x - padding) / piece;
-        int j = (y - padding) / piece;
+        int i = Math.floorDiv(x - padding, piece);
+        int j = Math.floorDiv(y - padding, piece);
         i = boardRender.getReverseX(i, isReverse);
         j = boardRender.getReverseY(j, isReverse);
 
@@ -521,29 +520,15 @@ public class ChessBoard {
         return this.board;
     }
 
-    public void autoFitSize(double width, double height, double position) {
-        if (boardSize == BoardSize.AUTOFIT_BOARD) {
-            if (Properties.getInstance().isShowChessNotation()) {
-                width = width - 256;
-            }
-            position = Math.abs(position);
-            width = width * position;
-            height = height - 56;
-            if (Properties.getInstance().isLinkShowInfo()) {
-                height = height - 27;
-            }
-            int pieceSize;
-            if (width / height > 1120 / 1240d) {
-                pieceSize = (int) (height / (10 + 1/3d));
-            } else {
-                pieceSize = (int) (width / (9 + 1/3d));
-            }
-            if (pieceSize < 42) {
-                pieceSize = 42;
-            }
-            boardRender.setAutoPieceSize(pieceSize);
-
-            paint();
+    public void fitToViewport(double width, double height) {
+        // Each edge has a margin of one sixth of a square, rounded down by the renderer.
+        int piece = (int) Math.min(width / 9, height / 10);
+        while (piece > 1 && (9 * piece + 2 * (piece / 6) > width
+                || 10 * piece + 2 * (piece / 6) > height)) {
+            piece--;
         }
+        int previous = boardRender.getPieceSize(boardSize);
+        boardRender.setAutoPieceSize(Math.max(1, piece));
+        if (previous != boardRender.getPieceSize(boardSize)) paint();
     }
 }

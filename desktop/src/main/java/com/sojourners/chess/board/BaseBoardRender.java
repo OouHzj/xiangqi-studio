@@ -20,7 +20,7 @@ public abstract class BaseBoardRender implements BoardRender {
 
     GraphicsContext gc;
 
-    private static int autoPieceSize;
+    private int viewportPieceLimit = Integer.MAX_VALUE;
 
     public BaseBoardRender(Canvas canvas) {
         this.canvas = canvas;
@@ -334,26 +334,14 @@ public abstract class BaseBoardRender implements BoardRender {
      * @return
      */
     public int getPieceSize(ChessBoard.BoardSize style) {
-        switch (style) {
-            case LARGE_BOARD: {
-                return 120;
-            }
-            case BIG_BOARD: {
-                return 72;
-            }
-            case MIDDLE_BOARD: {
-                return 64;
-            }
-            case SMALL_BOARD: {
-                return 48;
-            }
-            case AUTOFIT_BOARD: {
-                return autoPieceSize;
-            }
-            default: {
-                return 64;
-            }
-        }
+        int preferred = switch (style) {
+            case LARGE_BOARD -> 120;
+            case BIG_BOARD -> 72;
+            case MIDDLE_BOARD -> 64;
+            case SMALL_BOARD -> 48;
+            case AUTOFIT_BOARD -> viewportPieceLimit == Integer.MAX_VALUE ? 64 : viewportPieceLimit;
+        };
+        return Math.min(preferred, viewportPieceLimit);
     }
 
     /**
@@ -365,6 +353,6 @@ public abstract class BaseBoardRender implements BoardRender {
     }
 
     public void setAutoPieceSize(int size) {
-        this.autoPieceSize = size;
+        this.viewportPieceLimit = size;
     }
 }

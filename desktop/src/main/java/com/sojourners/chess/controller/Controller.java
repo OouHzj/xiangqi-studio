@@ -25,6 +25,7 @@ import com.xiangqi.studio.shared.chaos.ChaosContext;
 import com.xiangqi.studio.shared.chaos.ChaosDecision;
 import com.xiangqi.studio.shared.chaos.ChaosStats;
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ChangeListener;
@@ -35,6 +36,7 @@ import javafx.event.EventHandler;
 import javafx.fxml.FXML;
 import javafx.geometry.Insets;
 import javafx.geometry.Side;
+import javafx.scene.Node;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.chart.LineChart;
 import javafx.scene.chart.NumberAxis;
@@ -50,7 +52,9 @@ import javafx.scene.image.WritableImage;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.TransferMode;
+import javafx.scene.Node;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.util.Callback;
@@ -74,6 +78,11 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
 
     @FXML
     private Canvas canvas;
+    @FXML
+    private StackPane boardViewport;
+    @FXML
+    private Button chooseManualFolder;
+    private Node analysisTabs;
 
     @FXML
     private BorderPane borderPane;
@@ -237,6 +246,7 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
             prop.setBoardStyle(ChessBoard.BoardStyle.CUSTOM);
         }
         board.setBoardStyle(prop.getBoardStyle(), this.canvas);
+        fitBoardToViewport();
     }
 
     @FXML
@@ -254,9 +264,6 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
             prop.setBoardSize(ChessBoard.BoardSize.SMALL_BOARD);
         }
         board.setBoardSize(prop.getBoardSize());
-        if (prop.getBoardSize() == ChessBoard.BoardSize.AUTOFIT_BOARD) {
-            board.autoFitSize(borderPane.getWidth(), borderPane.getHeight(), splitPane.getDividerPositions()[0]);
-        }
     }
     @FXML
     void stepTipChecked(ActionEvent event) {
@@ -306,7 +313,6 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         CheckMenuItem item = (CheckMenuItem) event.getTarget();
         prop.setLinkShowInfo(item.isSelected());
         statusToolBar.setVisible(item.isSelected());
-        board.autoFitSize(borderPane.getWidth(), borderPane.getHeight(), splitPane.getDividerPositions()[0]);
     }
 
     @FXML
@@ -873,6 +879,7 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         initButtonListener();
         // autofit board size listener
         initAutoFitBoardListener();
+        analysisTabs = splitPane2.getItems().get(1);
         // canvas drag listener
         initCanvasDragListener();
         // line chart
@@ -927,15 +934,19 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
     }
 
     private void initAutoFitBoardListener() {
-        borderPane.widthProperty().addListener((observableValue, number, t1) -> {
-            board.autoFitSize(t1.doubleValue(), borderPane.getHeight(), splitPane.getDividerPositions()[0]);
-        });
-        borderPane.heightProperty().addListener((observableValue, number, t1) -> {
-            board.autoFitSize(borderPane.getWidth(), t1.doubleValue(), splitPane.getDividerPositions()[0]);
-        });
-        splitPane.getDividers().get(0).positionProperty().addListener((observableValue, number, t1) -> {
-            board.autoFitSize(borderPane.getWidth(), borderPane.getHeight(), t1.doubleValue());
-        });
+        boardViewport.widthProperty().addListener((obs, oldWidth, newWidth) -> fitBoardToViewport());
+        boardViewport.heightProperty().addListener((obs, oldHeight, newHeight) -> fitBoardToViewport());
+        statusToolBar.managedProperty().bind(statusToolBar.visibleProperty());
+        chessManualPane.prefWidthProperty().bind(Bindings.min(256, borderPane.widthProperty().multiply(0.24)));
+        chooseManualFolder.prefWidthProperty().bind(chessManualPane.widthProperty().subtract(16));
+        manualTitleLabel.prefWidthProperty().bind(chessManualPane.widthProperty().subtract(16));
+    }
+
+    private void fitBoardToViewport() {
+        double width = boardViewport.getWidth();
+        double height = boardViewport.getHeight();
+        canvas.setVisible(width >= 9 && height >= 10);
+        if (board != null && canvas.isVisible()) board.fitToViewport(width, height);
     }
 
     private void initBookTable() {
@@ -990,18 +1001,18 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
 
     /** 简洁模式：隐藏棋谱树和右侧页签（保留引擎/PV 列表），把空间让给棋盘。 */
     private void applySimpleMode(boolean on) {
-        if (splitPane2 != null && splitPane2.getItems().size() > 1) {
-            javafx.scene.Node tabs = splitPane2.getItems().get(1);
-            tabs.setVisible(!on);
-            tabs.setManaged(!on);
+        if (on && splitPane2.getItems().contains(analysisTabs)) {
+            prop.setSplitPos2(splitPane2.getDividerPositions()[0]);
+            splitPane2.getItems().remove(analysisTabs);
+        } else if (!on && !splitPane2.getItems().contains(analysisTabs)) {
+            splitPane2.getItems().add(analysisTabs);
+            splitPane2.setDividerPosition(0, prop.getSplitPos2());
         }
-        if (chessManualPane != null) {
-            chessManualPane.setVisible(!on);
-            chessManualPane.setManaged(!on);
-        }
-        if (on && menuOfChessNotation != null) {
-            menuOfChessNotation.setSelected(false);
-        }
+        boolean showManual = !on && prop.isShowChessNotation();
+        chessManualPane.setVisible(showManual);
+        chessManualPane.setManaged(showManual);
+        menuOfChessNotation.setSelected(showManual);
+        menuOfChessNotation.setDisable(on);
     }
 
     private void setButtonTips() {
@@ -1144,6 +1155,7 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         board = new ChessBoard(this.canvas, prop.getBoardSize(), prop.getBoardStyle(), prop.isStepTip(), prop.isManualTip(),
                 engine != null && (engine.getMultiPV() > 1 || engine.isChaosEnabled()),
                 prop.isStepSound(), prop.isShowNumber(), fenCode);
+        fitBoardToViewport();
         // 设置局面
         redGo = StringUtils.isEmpty(fenCode) ? true : fenCode.contains("w");
         fenCode = board.fenCode(redGo);
@@ -1514,7 +1526,7 @@ public class Controller implements EngineCallBack, LinkerCallBack, ChessManualCa
         prop.setStageWidth(borderPane.getWidth());
         prop.setStageHeight(borderPane.getHeight());
         prop.setSplitPos(splitPane.getDividerPositions()[0]);
-        prop.setSplitPos2(splitPane2.getDividerPositions()[0]);
+        if (!splitPane2.getDividers().isEmpty()) prop.setSplitPos2(splitPane2.getDividerPositions()[0]);
 
         prop.save();
 
